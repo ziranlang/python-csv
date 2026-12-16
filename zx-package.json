@@ -5,7 +5,7 @@
   "description": "Python interfaces for csv.",
   "dependencies": {
     "ziran/csv": "be678ad1dd2ed3d30bb31ced19581996a8d90173",
-    "ziran/python": "95f233a59c68a83834e7e96e48872a6a62973063"
+    "ziran/python": "3e8149422b0b62524bd59f37b3bca4bead43be1f"
   },
   "entries": {
     "csv": {
