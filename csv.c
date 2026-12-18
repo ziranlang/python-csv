@@ -90,6 +90,5 @@ static Value reader(Value context, Value args) {
 }
 
 static void zx_module_init(void) {
-  zxv_export("reader", zxv_bind(reader, zx_null()),
-             "(lines: Iterable<string>, dialect?: string) => Iterator<string[]>");
+  zxv_export("reader", zxv_bind(reader, zx_null()));
 }
