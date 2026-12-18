@@ -54,7 +54,7 @@ static Value read_row(Value state, Value args) {
   if (zx_length(record) && !zx_equal(record, "\r") && !zx_equal(record, "\n") &&
       !zx_equal(record, "\r\n")) {
     Value rows =
-        zxv_call2(zxv_import("../csv/csv.c", "zx_csv_parse"), record, delimiter);
+        zxv_call2(zxv_import("ziran/csv/csv.c", "zx_csv_parse"), record, delimiter);
     if (zx_length(rows) != 1) {
       py_throw("Error", "new-line character seen in unquoted field");
     }
