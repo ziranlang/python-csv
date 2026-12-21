@@ -1,6 +1,7 @@
 /* Read one logical CSV record at a time. Keep line boundaries supplied by the
    caller, including embedded CR/LF in quoted fields. */
 #include "../python/py_common.h"
+#include "../python/py_text.h"
 #include <zx.h>
 
 static Value read_row(Value state, Value args) {
