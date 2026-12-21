@@ -4,8 +4,8 @@
   "license": "BSD-3-Clause",
   "description": "Python interfaces for csv.",
   "dependencies": {
-    "ziran/csv": "e4845b957fc5e53eee5aa3174273b3f0d416c106",
-    "ziran/python": "3654fcdbe499f493b7651ea362b1787a01027e31"
+    "ziran/csv": "e954ba7ab17c48e981250fcc896904fbb49491b3",
+    "ziran/python": "ca4c03decd0317d02a8512d54ad7d0bd5ad7023b"
   },
   "entries": {
     "csv": {
