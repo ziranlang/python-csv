@@ -19,13 +19,7 @@ static Value python_numeric(Value unused, Value args) {
 
 static void zx_module_init(void) {
   field_limit = 131072;
-  Value exception =
-      zx_get(zxv_import("ziran/python/exceptions.c", "types"), "Exception");
-  error_type = zxv_bind(make_error, exception);
-  zx_set(error_type, "__name__", "Error");
-  zx_set(error_type, "kind", "Error");
-  zx_set(error_type, "__module__", "_csv");
-  zx_set(error_type, "__base__", exception);
+  error_type = zx_null();
   registry = zxv_new_map(zx_array());
   standard = default_dialect();
   zx_method(registry, "set", "excel", standard);
@@ -37,7 +31,7 @@ static void zx_module_init(void) {
   Value base = dialect_class("Dialect", zx_null(), zx_null());
   dialect_base = base;
   Value excel = dialect_class("excel", base, standard);
-  zxv_export("Error", error_type);
+  zxv_export_optional("Error", csv_error());
   zxv_export("Dialect", base);
   zxv_export("excel", excel);
   zxv_export("excel_tab", dialect_class("excel_tab", excel, tab));

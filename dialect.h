@@ -26,8 +26,24 @@ static Value make_error(Value cls, Value args) {
   return exc;
 }
 
+/* Accessing the exception registry's types builds the whole hierarchy. A
+ * successful reader doesn't need it unless its caller also imports Error. */
+static Value csv_error(void) {
+  if (!py_absent(error_type)) {
+    return error_type;
+  }
+  Value errors = zxv_import("ziran/python/exception_registry.c", "registry");
+  Value exception = zx_get(zx_get(errors, "types"), "Exception");
+  error_type = zxv_bind(make_error, exception);
+  zx_set(error_type, "__name__", "Error");
+  zx_set(error_type, "kind", "Error");
+  zx_set(error_type, "__module__", "_csv");
+  zx_set(error_type, "__base__", exception);
+  return error_type;
+}
+
 static void fail(Value message) {
-  zxv_throw(zx_call(error_type, message));
+  zxv_throw(zx_call(csv_error(), message));
 }
 
 static Value registered(Value name) {
