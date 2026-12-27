@@ -81,7 +81,9 @@ static int decimal_field(Value value, double *result) {
 }
 
 static void finish_field(Value state, Value row, Value field, int quoted, int mode) {
-  Value value = py_join(zx(""), field);
+  Value value = !zx_length(field)       ? zx("")
+                : zx_length(field) == 1 ? zx_get(field, 0)
+                                        : py_join(zx(""), field);
   if (!quoted) {
     if (!zx_length(value) && (mode == STRINGS || mode == NOTNULL)) {
       value = zx_null();
@@ -97,18 +99,29 @@ static void finish_field(Value state, Value row, Value field, int quoted, int mo
   append(row, value);
 }
 
+/* Compare code points but slice the original UTF-16 units. A missing option
+ * cannot collide with a real character, including NUL or a lone surrogate. */
+static unsigned option_point(Value option) {
+  size_t pos = 0;
+  return py_absent(option) ? 0x110000 : py_string_point(option, &pos);
+}
+
 /* Each item from the input iterator ends a physical line. Only quoted fields
- * and escaped newlines continue into the next item. */
+ * and escaped newlines continue into the next item. Collect consecutive text
+ * in spans, counting characters independently for field_size_limit(). */
 static Value read_row(Value state, Value args) {
   (void)args;
   Value spec = zx_get(state, "dialect"), delim = zx_get(spec, "delimiter"),
-        quote = zx_get(spec, "quotechar"), escape = zx_get(spec, "escapechar");
+        quote = zx_get(spec, "quotechar");
+  unsigned delimiter = option_point(delim), quotation = option_point(quote),
+           escape = option_point(zx_get(spec, "escapechar"));
   int mode = (int)zx_number(zx_get(spec, "quoting")),
       strict = zx_truth(zx_get(spec, "strict")),
       doubled = zx_truth(zx_get(spec, "doublequote")),
       skip = zx_truth(zx_get(spec, "skipinitialspace"));
   Value row = zx_array(), field = zx_array();
   int quoted = 0, inside = 0, after = 0, consumed = 0, ended = 0, escaped = 0;
+  size_t count = 0;
   for (;;) {
     Value line = read_line(state);
     if (py_absent(line)) {
@@ -122,56 +135,76 @@ static Value read_row(Value state, Value args) {
     }
     consumed = 1;
     escaped = 0;
-    for (size_t pos = 0; pos < (size_t)zx_length(line);) {
-      Value c = py_string_character(py_string_point(line, &pos));
+    size_t begin = 0, length = (size_t)zx_length(line);
+    for (size_t pos = 0; pos < length;) {
+      size_t at = pos;
+      unsigned c = py_string_point(line, &pos);
+      int line_break = c == '\n' || c == '\r';
       if (ended) {
-        if (!newline(c)) {
+        if (!line_break) {
           fail(zx("new-line character seen in unquoted field - do you need to open the "
                   "file with newline=''?"));
         }
         continue;
       }
       if (escaped) {
-        escaped = newline(c) && !inside && pos == (size_t)zx_length(line);
-      } else if (after && doubled && zx_equal(c, quote)) {
+        escaped = line_break && !inside && pos == length;
+      } else if (after && doubled && c == quotation) {
         inside = 1;
         after = 0;
-      } else if (!inside && newline(c)) {
-        ended = 1;
-        continue;
-      } else if (!inside && zx_equal(c, delim)) {
-        finish_field(state, row, field, quoted, mode);
-        field = zx_array();
-        quoted = after = 0;
-        continue;
-      } else if (after && strict) {
-        fail(zx_join("'", delim, "' expected after '", quote, "'"));
-      } else if (zx_equal(c, escape)) {
-        if (pos < (size_t)zx_length(line)) {
-          escaped = 1;
+      } else if (!inside && (line_break || c == delimiter)) {
+        if (at > begin) {
+          append(field, zxv_units(line, begin, at - begin));
+        }
+        begin = pos;
+        if (line_break) {
+          ended = 1;
           continue;
         }
-        c = zx("\n");
-        escaped = 1;
-      } else if (mode != NONE && zx_equal(c, quote) &&
-                 (inside || (!quoted && !zx_length(field)))) {
-        quoted = 1;
-        inside = !inside;
-        after = !inside && doubled;
+        finish_field(state, row, field, quoted, mode);
+        field = zx_array();
+        count = 0;
+        quoted = after = 0;
         continue;
-      } else if (!inside && !quoted && !zx_length(field) && skip && zx_equal(c, " ")) {
-        continue;
-      } else {
+      } else if (after) {
+        if (strict) {
+          fail(zx_join("'", delim, "' expected after '", quote, "'"));
+        }
+        /* The first character after a closing quote is literal in permissive
+         * mode, even when it would normally introduce an escape. */
         after = 0;
+      } else if (c == escape ||
+                 (mode != NONE && c == quotation && (inside || (!quoted && !count)))) {
+        if (at > begin) {
+          append(field, zxv_units(line, begin, at - begin));
+        }
+        begin = pos;
+        if (c == quotation) {
+          quoted = 1;
+          inside = !inside;
+          after = !inside && doubled;
+          continue;
+        }
+        escaped = 1;
+        if (pos < length) {
+          continue;
+        }
+        append(field, zx("\n"));
+      } else if (!inside && !quoted && !count && skip && c == ' ') {
+        begin = pos;
+        continue;
       }
-      if (zx_length(field) >= field_limit) {
+      if (count >= field_limit) {
         fail(zx_join("field larger than field limit (", py_digits(field_limit), ")"));
       }
-      append(field, c);
+      count++;
+    }
+    if (!ended && begin < length) {
+      append(field, zxv_units(line, begin, length - begin));
     }
     if (!inside && !escaped) {
-      if (!zx_length(row) && !quoted && !zx_length(field) &&
-          (!zx_length(line) || newline(zx_get(line, 0)))) {
+      if (!zx_length(row) && !quoted && !count &&
+          (!length || newline(zx_get(line, 0)))) {
         return zx_props("done", zx_bool(0), "value", row);
       }
       break;
@@ -200,6 +233,9 @@ static Value reader(Value context, Value args) {
   Value kw;
   size_t n = py_split_args(args, &kw);
   Value lines = py_require_arg(args, n, 0, kw, NULL);
+  if (n == 1 && py_absent(kw)) {
+    return make_reader(context, lines, default_dialect());
+  }
   check_keywords(kw, zx_array());
   Value dialect = py_arg(args, n, 1, kw, "dialect", standard);
   return make_reader(context, lines, snapshot(dialect, kw));

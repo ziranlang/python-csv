@@ -11,6 +11,14 @@ static const char *const options[] = {
     "delimiter",        "quotechar",      "escapechar", "doublequote",
     "skipinitialspace", "lineterminator", "quoting",    "strict"};
 
+/* The default is a new dialect per stream. It does not follow subsequent
+ * registrations or removals of the named "excel" dialect. */
+static Value default_dialect(void) {
+  return zx_props("delimiter", ",", "quotechar", "\"", "escapechar", zx_null(),
+                  "quoting", MINIMAL, "lineterminator", "\r\n", "doublequote",
+                  zx_bool(1), "skipinitialspace", zx_bool(0), "strict", zx_bool(0));
+}
+
 static Value make_error(Value cls, Value args) {
   Value exc = zxv_call(cls, args);
   zx_set(exc, "kind", "Error");

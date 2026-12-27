@@ -27,9 +27,7 @@ static void zx_module_init(void) {
   zx_set(error_type, "__module__", "_csv");
   zx_set(error_type, "__base__", exception);
   registry = zxv_new_map(zx_array());
-  standard = zx_props("delimiter", ",", "quotechar", "\"", "escapechar", zx_null(),
-                      "quoting", MINIMAL, "lineterminator", "\r\n", "doublequote",
-                      zx_bool(1), "skipinitialspace", zx_bool(0), "strict", zx_bool(0));
+  standard = default_dialect();
   zx_method(registry, "set", "excel", standard);
   Value tab = snapshot(standard, zx_props("delimiter", "\t"));
   Value unix_style =
