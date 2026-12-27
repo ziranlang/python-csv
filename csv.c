@@ -3,93 +3,63 @@
 #include "../python/py_common.h"
 #include "../python/py_text.h"
 #include <zx.h>
+#include "dialect.h"
 
-static Value read_row(Value state, Value args) {
-  (void)args;
-  Value lines = zx_get(state, "lines"), delimiter = zx_get(state, "delimiter");
-  int quoted = 0, start = 1, consumed = 0;
-  Value record = zx("");
-  do {
-    int index = (int)zx_number(zx_get(state, "line_num"));
-    Value line;
-    if (zxv_is_array(lines)) {
-      if (index >= zx_length(lines)) {
-        break;
-      }
-      line = zx_get(lines, index);
-    } else {
-      Value step = zxv_method0(lines, "next");
-      if (zxv_truth(zx_get(step, "done"))) {
-        break;
-      }
-      line = zx_get(step, "value");
-    }
-    if (!zxv_is_string(line)) {
-      py_throw("Error", "iterator should return strings");
-    }
-    zx_set(state, "line_num", index + 1);
-    consumed = 1;
-    record = zxv_concat(record, line);
-    for (int i = 0; i < zx_length(line); i++) {
-      int c = (int)zxv_char_code(line, i);
-      if (quoted) {
-        if (c == '"') {
-          if (i + 1 < zx_length(line) && zxv_char_code(line, i + 1) == '"') {
-            i++;
-          } else {
-            quoted = 0;
-          }
-        }
-      } else {
-        if (start && c == '"') {
-          quoted = 1;
-        }
-        start = c == zxv_char_code(delimiter, 0);
-      }
-    }
-  } while (quoted);
-  if (!consumed) {
-    return zx_props("done", zx_bool(1));
-  }
-  Value row = zx_array();
-  if (zx_length(record) && !zx_equal(record, "\r") && !zx_equal(record, "\n") &&
-      !zx_equal(record, "\r\n")) {
-    Value rows =
-        zxv_call2(zxv_import("ziran/csv/csv.c", "zx_csv_parse"), record, delimiter);
-    if (zx_length(rows) != 1) {
-      py_throw("Error", "new-line character seen in unquoted field");
-    }
-    row = zx_get(rows, 0);
-  }
-  return zx_props("done", zx_bool(0), "value", row);
-}
+#include "reader.h"
+#include "writer.h"
+#include "mappings.h"
+#include "sniffer.h"
 
-static Value reader(Value context, Value args) {
-  (void)context;
-  Value kw;
-  size_t n = py_split_args(args, &kw);
-  Value lines = py_require_arg(args, n, 0, kw, NULL);
-  Value dialect = py_arg(args, n, 1, kw, "dialect", zx("excel"));
-  if (!zx_equal(dialect, "excel") && !zx_equal(dialect, "excel-tab") &&
-      !zx_equal(dialect, "unix")) {
-    py_throw("Error", "unknown dialect");
-  }
-  Value delimiter = py_arg(args, n, 2, kw, "delimiter",
-                           zx_equal(dialect, "excel-tab") ? zx("\t") : zx(","));
-  if (!zxv_is_string(delimiter) || zx_length(delimiter) != 1) {
-    py_throw("TypeError", "delimiter must be a 1-character string");
-  }
-  if (py_absent(lines)) {
-    py_throw("TypeError", "expected iterable");
-  }
-  if (!zxv_is_array(lines) && py_absent(zx_get(lines, "next"))) {
-    lines = py_to_array(lines);
-  }
-  Value state = zx_props("lines", lines, "delimiter", delimiter, "line_num", zx(0));
-  zx_set(state, "next", zxv_bind(read_row, state));
-  return state;
+static Value python_numeric(Value unused, Value args) {
+  (void)unused;
+  Value context = py_numeric_context(zx_get(args, 0), zx_null());
+  return zx_props("reader", zxv_bind(reader, context), "DictReader",
+                  reader_class(context));
 }
 
 static void zx_module_init(void) {
+  field_limit = 131072;
+  Value exception =
+      zx_get(zxv_import("ziran/python/exceptions.c", "types"), "Exception");
+  error_type = zxv_bind(make_error, exception);
+  zx_set(error_type, "__name__", "Error");
+  zx_set(error_type, "kind", "Error");
+  zx_set(error_type, "__module__", "_csv");
+  zx_set(error_type, "__base__", exception);
+  registry = zxv_new_map(zx_array());
+  standard = zx_props("delimiter", ",", "quotechar", "\"", "escapechar", zx_null(),
+                      "quoting", MINIMAL, "lineterminator", "\r\n", "doublequote",
+                      zx_bool(1), "skipinitialspace", zx_bool(0), "strict", zx_bool(0));
+  zx_method(registry, "set", "excel", standard);
+  Value tab = snapshot(standard, zx_props("delimiter", "\t"));
+  Value unix_style =
+      snapshot(standard, zx_props("lineterminator", "\n", "quoting", ALL));
+  zx_method(registry, "set", "excel-tab", tab);
+  zx_method(registry, "set", "unix", unix_style);
+  Value base = dialect_class("Dialect", zx_null(), zx_null());
+  dialect_base = base;
+  Value excel = dialect_class("excel", base, standard);
+  zxv_export("Error", error_type);
+  zxv_export("Dialect", base);
+  zxv_export("excel", excel);
+  zxv_export("excel_tab", dialect_class("excel_tab", excel, tab));
+  zxv_export("unix_dialect", dialect_class("unix_dialect", base, unix_style));
+  zxv_export("QUOTE_MINIMAL", zx(MINIMAL));
+  zxv_export("QUOTE_ALL", zx(ALL));
+  zxv_export("QUOTE_NONNUMERIC", zx(NONNUMERIC));
+  zxv_export("QUOTE_NONE", zx(NONE));
+  zxv_export("QUOTE_STRINGS", zx(STRINGS));
+  zxv_export("QUOTE_NOTNULL", zx(NOTNULL));
+  zxv_export("get_dialect", zxv_bind(dialect_get, zx_null()));
+  zxv_export("list_dialects", zxv_bind(dialect_list, zx_null()));
+  zxv_export("register_dialect", zxv_bind(dialect_register, zx_null()));
+  zxv_export("unregister_dialect", zxv_bind(dialect_unregister, zx_null()));
+  zxv_export("field_size_limit", zxv_bind(size_limit, zx_null()));
+
+  zxv_export("_python_numeric", zxv_bind(python_numeric, zx_null()));
+  zxv_export("Sniffer", sniffer_class());
+  zxv_export("DictReader", reader_class(zx_object()));
+  zxv_export("DictWriter", writer_class());
+  zxv_export("writer", zxv_bind(writer, zx_null()));
   zxv_export("reader", zxv_bind(reader, zx_null()));
 }
