@@ -34,8 +34,8 @@ static void zx_module_init(void) {
   zxv_export_optional("Error", csv_error());
   zxv_export("Dialect", base);
   zxv_export("excel", excel);
-  zxv_export("excel_tab", dialect_class("excel_tab", excel, tab));
-  zxv_export("unix_dialect", dialect_class("unix_dialect", base, unix_style));
+  zxv_export_optional("excel_tab", dialect_class("excel_tab", excel, tab));
+  zxv_export_optional("unix_dialect", dialect_class("unix_dialect", base, unix_style));
   zxv_export("QUOTE_MINIMAL", zx(MINIMAL));
   zxv_export("QUOTE_ALL", zx(ALL));
   zxv_export("QUOTE_NONNUMERIC", zx(NONNUMERIC));
@@ -49,9 +49,9 @@ static void zx_module_init(void) {
   zxv_export("field_size_limit", zxv_bind(size_limit, zx_null()));
 
   zxv_export("_python_numeric", zxv_bind(python_numeric, zx_null()));
-  zxv_export("Sniffer", sniffer_class());
-  zxv_export("DictReader", reader_class(zx_object()));
-  zxv_export("DictWriter", writer_class());
+  zxv_export_optional("Sniffer", sniffer_class());
+  zxv_export_optional("DictReader", reader_class(zx_object()));
+  zxv_export_optional("DictWriter", writer_class());
   zxv_export("writer", zxv_bind(writer, zx_null()));
   zxv_export("reader", zxv_bind(reader, zx_null()));
 }

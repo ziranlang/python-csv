@@ -2,7 +2,7 @@
 #define PYTHON_CSV_READER_H
 
 static void append(Value items, Value item) {
-  zx_set(items, zx_length(items), item);
+  zxv_append(items, item);
 }
 
 static int newline(Value c) {
@@ -80,10 +80,18 @@ static int decimal_field(Value value, double *result) {
   return !isnan(*result);
 }
 
+/* A contiguous field is already its final string. Only escaped quotes or
+ * continued lines need a list of spans to join. */
+static Value add_span(Value field, Value span) {
+  if (zxv_is_array(field)) {
+    zxv_append(field, span);
+    return field;
+  }
+  return zx_length(field) ? zx_list(field, span) : span;
+}
+
 static void finish_field(Value state, Value row, Value field, int quoted, int mode) {
-  Value value = !zx_length(field)       ? zx("")
-                : zx_length(field) == 1 ? zx_get(field, 0)
-                                        : py_join(zx(""), field);
+  Value value = zxv_is_array(field) ? zxv_join_items(field, zx("")) : field;
   if (!quoted) {
     if (!zx_length(value) && (mode == STRINGS || mode == NOTNULL)) {
       value = zx_null();
@@ -119,7 +127,7 @@ static Value read_row(Value state, Value args) {
       strict = zx_truth(zx_get(spec, "strict")),
       doubled = zx_truth(zx_get(spec, "doublequote")),
       skip = zx_truth(zx_get(spec, "skipinitialspace"));
-  Value row = zx_array(), field = zx_array();
+  Value row = zx_array(), field = zx("");
   int quoted = 0, inside = 0, after = 0, consumed = 0, ended = 0, escaped = 0;
   size_t count = 0;
   for (;;) {
@@ -154,7 +162,7 @@ static Value read_row(Value state, Value args) {
         after = 0;
       } else if (!inside && (line_break || c == delimiter)) {
         if (at > begin) {
-          append(field, zxv_units(line, begin, at - begin));
+          field = add_span(field, zxv_units(line, begin, at - begin));
         }
         begin = pos;
         if (line_break) {
@@ -162,7 +170,7 @@ static Value read_row(Value state, Value args) {
           continue;
         }
         finish_field(state, row, field, quoted, mode);
-        field = zx_array();
+        field = zx("");
         count = 0;
         quoted = after = 0;
         continue;
@@ -176,7 +184,7 @@ static Value read_row(Value state, Value args) {
       } else if (c == escape ||
                  (mode != NONE && c == quotation && (inside || (!quoted && !count)))) {
         if (at > begin) {
-          append(field, zxv_units(line, begin, at - begin));
+          field = add_span(field, zxv_units(line, begin, at - begin));
         }
         begin = pos;
         if (c == quotation) {
@@ -189,7 +197,7 @@ static Value read_row(Value state, Value args) {
         if (pos < length) {
           continue;
         }
-        append(field, zx("\n"));
+        field = add_span(field, zx("\n"));
       } else if (!inside && !quoted && !count && skip && c == ' ') {
         begin = pos;
         continue;
@@ -200,7 +208,7 @@ static Value read_row(Value state, Value args) {
       count++;
     }
     if (!ended && begin < length) {
-      append(field, zxv_units(line, begin, length - begin));
+      field = add_span(field, zxv_units(line, begin, length - begin));
     }
     if (!inside && !escaped) {
       if (!zx_length(row) && !quoted && !count &&
